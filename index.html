@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src https://oeejxrnyaismgmhmvhfx.supabase.co; connect-src https://oeejxrnyaismgmhmvhfx.supabase.co; base-uri 'none'; form-action 'none'">
+<title>Attestati</title>
+<style>
+  :root { --fondo:#fff; --pannello:#f1f5f9; --testo:#0f172a; --nota:#475569; --rosso:#b42318; --verde:#067647; --blu:#0060d0; color-scheme: light dark; }
+  @media (prefers-color-scheme: dark) {
+    :root { --fondo:#0f1623; --pannello:#1b2536; --testo:#f1f5f9; --nota:#a9b6c8; --rosso:#ff9c92; --verde:#6fdca4; --blu:#7db5ff; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--fondo); color:var(--testo); font:17px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width:520px; margin:0 auto; padding:24px 16px 40px; }
+  .persona { display:flex; gap:16px; align-items:center; margin-bottom:22px; }
+  .persona img { width:96px; height:120px; object-fit:cover; border-radius:14px; background:var(--pannello); flex:none; }
+  h1 { font-size:26px; line-height:1.15; margin:0; overflow-wrap:anywhere; }
+  p { margin:6px 0 0; color:var(--nota); font-size:15px; }
+  h2 { font-size:19px; margin:0 0 4px; }
+  section { background:var(--pannello); border-radius:16px; padding:16px 18px 8px; }
+  ul { list-style:none; margin:0; padding:0; }
+  li { padding:11px 0; }
+  li + li { border-top:1px solid color-mix(in srgb, var(--nota) 22%, transparent); }
+  li b { display:block; font-weight:600; }
+  li span { font-size:15px; color:var(--nota); }
+  li .valido { color:var(--verde); }
+  li .scaduto { color:var(--rosso); font-weight:600; }
+  button { margin-top:14px; font:inherit; font-weight:600; color:var(--blu); background:none; border:0; padding:8px 0; min-height:44px; cursor:pointer; }
+</style>
+</head>
+<body>
+<main id="pagina" aria-live="polite"><p>Carico gli attestati…</p></main>
+<noscript><main><p>Per vedere gli attestati attiva JavaScript nel browser.</p></main></noscript>
+<script>
+const SERVIZIO = 'https://oeejxrnyaismgmhmvhfx.supabase.co/functions/v1/tesserino';
+const pagina = document.getElementById('pagina');
+
+// I testi entrano sempre come testo, mai come codice della pagina.
+function crea(tag, testo, classe) {
+  const e = document.createElement(tag);
+  if (testo) e.textContent = testo;
+  if (classe) e.className = classe;
+  return e;
+}
+const data = (iso) => iso.slice(0, 10).split('-').reverse().join('/');
+
+function avviso(titolo, testo, riprova) {
+  const pezzi = [crea('h1', titolo), crea('p', testo)];
+  if (riprova) {
+    const b = crea('button', 'Riprova');
+    b.onclick = apri;
+    pezzi.push(b);
+  }
+  pagina.replaceChildren(...pezzi);
+}
+
+function mostra(d) {
+  const testata = crea('div', '', 'persona');
+  if (d.foto) {
+    const img = crea('img');
+    img.alt = 'Foto di ' + d.nome;
+    img.onerror = () => img.remove();
+    img.src = d.foto;
+    testata.append(img);
+  }
+  const chi = crea('div');
+  chi.append(crea('h1', d.nome));
+  if (d.impresa) chi.append(crea('p', d.impresa));
+  testata.append(chi);
+
+  const riquadro = crea('section');
+  riquadro.append(crea('h2', 'Attestati'));
+  if (d.attestati.length === 0) {
+    riquadro.append(crea('p', 'Nessun attestato registrato.'));
+  } else {
+    const elenco = crea('ul');
+    for (const a of d.attestati) {
+      const riga = crea('li');
+      riga.append(crea('b', a.nome), {
+        valido: () => crea('span', 'Valido fino al ' + data(a.scadenza), 'valido'),
+        scaduto: () => crea('span', 'Scaduto il ' + data(a.scadenza), 'scaduto'),
+        non_scade: () => crea('span', 'Non scade'),
+        senza_data: () => crea('span', 'Scadenza non indicata'),
+      }[a.stato]());
+      elenco.append(riga);
+    }
+    riquadro.append(elenco);
+  }
+  const ora = new Date().toLocaleString('it-IT', { dateStyle: 'long', timeStyle: 'short' });
+  pagina.replaceChildren(testata, riquadro, crea('p', 'Letto dall\'archivio il ' + ora + '.'));
+}
+
+async function apri() {
+  // Il codice sta dopo «#»: non arriva a chi ospita questa pagina.
+  const codice = location.hash.slice(1);
+  if (!/^[0-9a-f]{32}$/.test(codice)) {
+    avviso('Inquadra il QR del tesserino', 'Questa pagina si apre dal QR stampato sul tesserino.');
+    return;
+  }
+  pagina.replaceChildren(crea('p', 'Carico gli attestati…'));
+  try {
+    const r = await fetch(SERVIZIO, { method: 'POST', body: JSON.stringify({ codice }) });
+    if (r.status === 404) {
+      avviso('Tesserino non attivo', 'Questo QR è stato disattivato o non esiste. Chiedi all\'impresa.');
+      return;
+    }
+    if (!r.ok) throw new Error(r.status);
+    mostra(await r.json());
+  } catch (e) {
+    avviso('Attestati non caricati', 'Controlla la connessione e riprova.', true);
+  }
+}
+addEventListener('hashchange', apri);
+apri();
+</script>
+</body>
+</html>
